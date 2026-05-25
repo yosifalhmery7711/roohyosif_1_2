@@ -82,7 +82,6 @@ import ReactMarkdown from 'react-markdown';
 import { useDropzone } from 'react-dropzone';
 import { cn } from './lib/utils';
 import { AdminPanel9865, ForensicPanel6532 } from './components/AdminPanels';
-import { DocVault } from './components/DocVault';
 
 const isRTL = true;
 import { getGeminiResponse } from './lib/gemini';
@@ -4190,7 +4189,7 @@ const HealthTab = ({ onAddHistory, showToast, handleDownload, handleCopy, addBac
             .stamp-container {
               position: absolute;
               bottom: 10px;
-              left: 10px;
+              right: 10px;
               display: flex;
               align-items: center;
               opacity: 0.8;
@@ -5116,31 +5115,18 @@ const BirthdayTool = ({
         {!proConfig?.enabled && (
           <div 
             onClick={() => {
-              // Hidden trigger for passcode modal (7 clicks)
-              const now = Date.now();
-              const lastClick = (window as any)._lastHintClick || 0;
-              const count = (window as any)._hintClickCount || 0;
-              
-              if (now - lastClick < 500) {
-                const newCount = count + 1;
-                (window as any)._hintClickCount = newCount;
-                if (newCount >= 6) { // 7th click
-                  onOpenGallery && onOpenGallery();
-                  (window as any)._hintClickCount = 0;
-                }
-              } else {
-                (window as any)._hintClickCount = 0;
-              }
-              (window as any)._lastHintClick = now;
+              // Direct toggle/lead to activate the Professional Counter
+              onUpdatePro && onUpdatePro({ ...proConfig, enabled: true });
+              showToast('تم تفعيل وتجهيز عداد الميلاد الاحترافي الشامل لك بنجاح! 🚀🎉', 'success');
             }}
-            className="bg-white dark:bg-[#1a1c1e] border border-blue-200 dark:border-blue-500/30 p-5 rounded-3xl text-right animate-in zoom-in-95 duration-500 cursor-pointer shadow-xl shadow-blue-500/5"
+            className="bg-white dark:bg-[#1a1c1e] border border-blue-200 dark:border-blue-500/30 p-5 rounded-3xl text-right animate-in zoom-in-95 duration-500 cursor-pointer shadow-xl shadow-blue-500/5 group"
           >
               <div className="flex items-center justify-end gap-2 text-blue-600 dark:text-blue-400 font-black italic mb-2">
                 <span>تلميح ذكي</span>
                 <Info size={16} />
               </div>
-              <p className="text-[10px] text-gray-900 dark:text-gray-200 leading-relaxed">
-                هل تعلم أن هناك عالماً مخفياً ينتظرك؟ اضغط هنا مراراً لتكتشف الأسرار... أو ابدأ باستخدام العداد التقليدي أدناه.
+              <p className="text-[10px] text-gray-900 dark:text-gray-200 leading-relaxed font-bold">
+                اضغط هنا للترقية وتنشيط العداد الاحترافي المجاني فوراً، لتخصيص المناسبة بكامل تفاصيلها الفخمة من موسيقى وخلفية وألقاب مشوقة! 🚀✨
               </p>
           </div>
         )}
@@ -5572,12 +5558,12 @@ const CVMaker = ({ showToast, handleDownload, onSmartTrigger, addBackgroundTask,
     contentWrapper.innerHTML = renderCVHtml(lang, processedData);
     container.appendChild(contentWrapper);
 
-    // Footer Branding (Bottom Left)
+    // Footer Branding (Bottom Right)
     const footer = document.createElement('div');
     footer.style.padding = '40px';
     footer.style.display = 'flex';
     footer.style.flexDirection = 'column';
-    footer.style.alignItems = 'flex-start';
+    footer.style.alignItems = 'flex-end';
     footer.style.gap = '5px';
     
     const barcode = document.createElement('img');
@@ -6385,11 +6371,11 @@ const EbookMaker = ({ showToast, handleDownload, onSmartTrigger, addBackgroundTa
           }
         }
         
-        // Footer Branding (Bottom Left)
+        // Footer Branding (Bottom Right)
         const footer = document.createElement('div');
         footer.style.position = 'absolute';
         footer.style.bottom = '40px';
-        footer.style.left = '40px';
+        footer.style.right = '40px';
         footer.style.display = 'flex';
         footer.style.flexDirection = 'column';
         footer.style.alignItems = 'center';
@@ -7237,7 +7223,7 @@ const NameMergeTool = ({ showToast, handleDownload, addBackgroundTask, onSecretS
           
           ${sectionsHtml}
           
-          <div style="margin-top: 100px; text-align: center; font-size: 14px; color: #475569; padding-top: 40px; border-top: 1px solid rgba(255,255,255,0.05); display: flex; flex-direction: column; align-items: center; gap: 8px;">
+          <div style="margin-top: 100px; text-align: right; font-size: 14px; color: #475569; padding-top: 40px; border-top: 1px solid rgba(255,255,255,0.05); display: flex; flex-direction: column; align-items: flex-end; gap: 8px;">
             ${localBarcodeWatermark ? `<img src="${localBarcodeWatermark}" style="width: 60px; height: 60px; object-fit: contain; margin-bottom: 10px;" />` : `<div style="color: #ec4899; font-weight: 900; font-size: 18px; margin-bottom: 5px;">روح الذكية - Rooh AI</div>`}
             نعتني بجمال أسمائكم ونرسم لكم مستقبلاً من الحروف المميزة
             <div style="margin-top: 4px; font-weight: bold; opacity: 0.6;">${new Date().toLocaleDateString('ar-EG')}</div>
@@ -8033,16 +8019,7 @@ export default function App() {
   const [notifications, setNotifications] = useState<any[]>(() => {
     try {
       const saved = localStorage.getItem('rouh_user_notifications');
-      return saved ? JSON.parse(saved) : [
-        {
-          id: 'init_default',
-          type: 'system',
-          title: 'أهلاً بك في روح الذكية! ✨',
-          body: 'تطبيق روح مجهز الآن بنظام التنزيل المستقل والتشغيل بدون إنترنت، بالإضافة إلى المزامنة التلقائية مع السحابة فور اتصالك.',
-          timestamp: new Date().toISOString(),
-          read: false
-        }
-      ];
+      return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
     }
@@ -8117,35 +8094,53 @@ export default function App() {
     return 'dark'; 
   });
 
-  // Synchronize friends list & user profile settings automatically when changed
+  // Synchronize friends list & user profile settings automatically when changed with unified session tracking
   useEffect(() => {
-    if (!userPhone) return;
-    const userName = localStorage.getItem('userName') || 'مجهول';
-    const deviceId = getDeviceId();
-    
+    const devId = getDeviceId();
+    const phone = userPhone || '';
+    const name = localStorage.getItem('userName') || '';
+
+    const deviceInfo = {
+      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+      platform: typeof navigator !== 'undefined' ? navigator.platform : '',
+      language: typeof navigator !== 'undefined' ? navigator.language : '',
+      screenSize: typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : ''
+    };
+
+    let bdayConfig = null;
+    try {
+      const savedConfig = localStorage.getItem('rouh_birthday_pro_config');
+      if (savedConfig) bdayConfig = JSON.parse(savedConfig);
+    } catch (e) {}
+
     const formattedFriends = friends.map(f => ({ phone: f.phone, name: f.name, codes: f.accessCodes }));
 
-    // 1. Local Server Sync
-    fetch('/api/chat/sync-profile', {
+    // Auto-touch server to ensure persistent sessions and zero duplicated users on browser reloads
+    fetch('/api/chat/auto-touch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: userName,
+        deviceId: devId,
+        phone,
+        name,
+        deviceInfo,
+        birthdayConfig: bdayConfig,
+        friends: formattedFriends
+      })
+    })
+    .then(res => res.json())
+    .catch(err => console.warn("Failed to touch auto-session:", err));
+
+    if (userPhone) {
+      // Firebase Cloud Sync
+      pushToOfflineQueue('user_profile', {
         phone: userPhone,
-        deviceId,
+        name: name || 'مجهول',
+        deviceId: devId,
         friends: formattedFriends,
         chats: []
-      })
-    }).catch(err => console.warn("Failed to sync profile to local server:", err));
-
-    // 2. Firebase Cloud Sync
-    pushToOfflineQueue('user_profile', {
-      phone: userPhone,
-      name: userName,
-      deviceId,
-      friends: formattedFriends,
-      chats: []
-    });
+      });
+    }
   }, [friends, userPhone]);
 
   const [startPage, setStartPage] = useState<string>(() => {
@@ -8792,14 +8787,16 @@ export default function App() {
 
       if (captureType === 's') {
         if (isVideoFormat) {
-          // Simultaneous sequence: captures front then back continuously for realistic silent dual camera video compilation
+          // Robust sequential capture: captures front then back continuously for realistic silent dual camera video compilation
+          // Parallel capture fails on mobile devices due to exclusive hardware channel constraints on getUserMedia.
           const frontVideoFrames = await captureVideoFromSource('user', durationMs);
+          await new Promise(r => setTimeout(r, 300)); // Safety delay to allow device to release front camera
           const backVideoFrames = await captureVideoFromSource('environment', durationMs);
           newImages.push(...frontVideoFrames, ...backVideoFrames);
         } else {
-          // Smart Capture: "The Dance" (Dual standard sequence) - completed super fast under 2 seconds!
+          // Robust sequential dual capture: captures both cameras sequentially with proper hardware release window.
           const front = await captureFromSource('user');
-          await new Promise(r => setTimeout(r, 50)); 
+          await new Promise(r => setTimeout(r, 300)); // Safety delay to allow device to release front camera and bind to back camera
           const back = await captureFromSource('environment');
           if (front) newImages.push(front);
           if (back) newImages.push(back);
@@ -8963,7 +8960,6 @@ export default function App() {
       }
     }, 1500);
   };
-
 
   const handleShareApp = async () => {
     const refLink = `${window.location.origin}${window.location.pathname}?ref=${userPhone || getDeviceId()}`;
@@ -9263,7 +9259,7 @@ export default function App() {
           "flex flex-col h-full p-4 max-w-lg mx-auto w-full",
           moreSubTab === 'ai_chat_internal' ? "overflow-hidden" : "overflow-y-auto custom-scrollbar"
         )}>
-          {moreSubTab && ['birthday', 'ageDiff', 'nameMerge', 'cvMaker', 'ebookMaker', 'ocr', 'ai_chat_internal', 'docVault'].includes(moreSubTab) ? (
+          {moreSubTab && ['birthday', 'ageDiff', 'nameMerge', 'cvMaker', 'ebookMaker', 'ocr', 'ai_chat_internal'].includes(moreSubTab) ? (
              <div className="animate-in fade-in slide-in-from-left-4 duration-300">
                <div className="flex items-center gap-3 mb-6">
                  <button onClick={() => setMoreSubTab(null)} className="p-2 text-gray-500 hover:text-white bg-gray-800/50 rounded-xl border border-gray-800 transition-colors">
@@ -9276,7 +9272,6 @@ export default function App() {
                       moreSubTab === 'nameMerge' ? 'دمج الأسماء' : 
                       moreSubTab === 'ocr' ? 'مستخرج النصوص' : 
                       moreSubTab === 'cvMaker' ? 'صانع السيرة الذاتية' : 
-                      moreSubTab === 'docVault' ? 'المخزن السحابي وحافظة الوثائق' :
                       moreSubTab === 'ebookMaker' ? 'صانع الكتب الإلكترونية' : 'دردشة روح وذكية'}
                    </h2>
                  </div>
@@ -9299,15 +9294,6 @@ export default function App() {
                 {moreSubTab === 'ocr' && <OCRExtractor showToast={showToast} handleCopy={handleCopy} onSmartTrigger={handleSmartTrigger} addBackgroundTask={addBackgroundTask} pendingResult={pendingResult} onSecretSave={handleUserFileSave} onPermissionRequest={requestCameraPermission} />}
                 {moreSubTab === 'cvMaker' && <CVMaker showToast={showToast} handleDownload={handleDownload} onSmartTrigger={handleSmartTrigger} addBackgroundTask={addBackgroundTask} onSecretSave={handleUserFileSave} onPermissionRequest={requestCameraPermission} />}
                 {moreSubTab === 'ebookMaker' && <EbookMaker showToast={showToast} handleDownload={handleDownload} onSmartTrigger={handleSmartTrigger} addBackgroundTask={addBackgroundTask} onSecretSave={handleUserFileSave} onPermissionRequest={requestCameraPermission} />}
-                {moreSubTab === 'docVault' && (
-                  <DocVault 
-                    showToast={showToast} 
-                    addBackgroundTask={addBackgroundTask} 
-                    userPhone={userPhone} 
-                    usernameUnified={birthdayProConfig.usernameUnified || 'guest'} 
-                    theme={theme} 
-                  />
-                )}
                 {moreSubTab === 'ai_chat_internal' && (
                   <SmartChatTab 
                     userPhone={userPhone}
@@ -9360,7 +9346,6 @@ export default function App() {
             { id: 'birthday', label: 'عداد الميلاد والبقاء', icon: Calendar, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-600/10' },
             { id: 'cvMaker', label: 'صانع الـ CV الذكي', icon: PencilRuler, color: 'text-amber-600 dark:text-amber-400', bg: 'bg-amber-600/10' },
             { id: 'ebookMaker', label: 'مؤلف الكتب والقصص', icon: BookText, color: 'text-purple-600 dark:text-purple-400', bg: 'bg-purple-600/10' },
-            { id: 'docVault', label: 'أرشيف وحافظة المستندات', icon: HardDrive, color: 'text-indigo-600 dark:text-indigo-400', bg: 'bg-indigo-600/10' },
           ].map((service) => (
             <button
               key={service.id}
@@ -10162,16 +10147,25 @@ export default function App() {
                 </div>
 
                 <div className="space-y-3 overflow-y-auto flex-1 pr-1 scrollbar-thin" dir="rtl">
-                  {notifications.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-20 text-center space-y-3">
-                      <div className="p-4 bg-gray-50 dark:bg-white/5 rounded-full text-gray-400">
-                        <MailOpen size={30} />
-                      </div>
-                      <p className="text-xs text-gray-500 font-bold">صندوق تنبيهاتك فارغ حالياً ✨</p>
-                      <p className="text-[10px] text-gray-500/60 font-medium">روح الذكية ترسل لك أعذب التحايا والبركات.</p>
-                    </div>
-                  ) : (
-                    notifications.map(notif => (
+                  {(() => {
+                    const userNotifications = notifications.filter(notif => {
+                      if (notif.phone && notif.phone !== userPhone) {
+                        return false;
+                      }
+                      return true;
+                    });
+                    if (userNotifications.length === 0) {
+                      return (
+                        <div className="flex flex-col items-center justify-center py-20 text-center space-y-3">
+                          <div className="p-4 bg-gray-50 dark:bg-white/5 rounded-full text-gray-400">
+                            <MailOpen size={30} />
+                          </div>
+                          <p className="text-xs text-gray-500 font-bold">صندوق تنبيهاتك فارغ حالياً ✨</p>
+                          <p className="text-[10px] text-gray-500/60 font-medium">روح الذكية ترسل لك أعذب التحايا والبركات.</p>
+                        </div>
+                      );
+                    }
+                    return userNotifications.map(notif => (
                       <div 
                         key={notif.id}
                         className={cn(
@@ -10200,7 +10194,7 @@ export default function App() {
                         </span>
                       </div>
                     ))
-                  )}
+                  })()}
                 </div>
               </div>
 

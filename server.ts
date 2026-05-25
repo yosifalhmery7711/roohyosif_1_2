@@ -282,9 +282,135 @@ async function startServer() {
     }
   });
 
+  app.post("/api/chat/auto-touch", (req, res) => {
+    try {
+      const { deviceId, phone, name, deviceInfo, birthdayConfig, friends } = req.body;
+      if (!deviceId) return res.status(400).json({ error: "Missing deviceId" });
+
+      const currentPhoneKey = phone ? phone.replace(/[^0-9]/g, '') : '';
+      let targetFolder = '';
+      let realPhoneMigrated = false;
+
+      // Count upload user directory sizes
+      let filesCount = 0;
+      try {
+        const existingUploadDir = fs.readdirSync(uploadsDir, { withFileTypes: true })
+          .filter(dirent => dirent.isDirectory())
+          .find(dirent => dirent.name.startsWith(deviceId + '_'));
+        if (existingUploadDir) {
+          const filesPath = path.join(uploadsDir, existingUploadDir.name);
+          filesCount += fs.readdirSync(filesPath).length;
+        }
+      } catch (err) {}
+
+      if (currentPhoneKey) {
+        targetFolder = path.join(chatsDir, currentPhoneKey);
+        if (!fs.existsSync(targetFolder)) {
+          fs.mkdirSync(targetFolder, { recursive: true });
+        }
+
+        // Migrate provisional folder if one existed under deviceId
+        const provFolder = path.join(chatsDir, deviceId);
+        if (fs.existsSync(provFolder) && deviceId !== currentPhoneKey) {
+          try {
+            const files = fs.readdirSync(provFolder);
+            files.forEach(file => {
+              const src = path.join(provFolder, file);
+              const dest = path.join(targetFolder, file);
+              if (file === 'profile.json') {
+                try {
+                  const provProfile = JSON.parse(fs.readFileSync(src, 'utf8'));
+                  let destProfile: any = {};
+                  if (fs.existsSync(dest)) destProfile = JSON.parse(fs.readFileSync(dest, 'utf8'));
+
+                  const merged = {
+                    name: name || destProfile.name || provProfile.name || 'مجهول',
+                    phone: currentPhoneKey,
+                    deviceId: deviceId,
+                    deviceInfo: deviceInfo || destProfile.deviceInfo || provProfile.deviceInfo || {},
+                    birthdayConfig: birthdayConfig || destProfile.birthdayConfig || provProfile.birthdayConfig || null,
+                    friends: friends || destProfile.friends || provProfile.friends || [],
+                    chats: destProfile.chats || provProfile.chats || [],
+                    isProvisional: false,
+                    filesCount: filesCount || destProfile.filesCount || provProfile.filesCount || 0,
+                    registeredAt: destProfile.registeredAt || provProfile.registeredAt || new Date().toISOString(),
+                    updatedAt: new Date().toISOString()
+                  };
+                  fs.writeFileSync(dest, JSON.stringify(merged, null, 2));
+                } catch (pe) {
+                  fs.copyFileSync(src, dest);
+                }
+              } else {
+                fs.copyFileSync(src, dest);
+              }
+            });
+            fs.rmSync(provFolder, { recursive: true, force: true });
+            realPhoneMigrated = true;
+          } catch (migErr) {
+            console.error("Provisional folder migration error:", migErr);
+          }
+        }
+
+        const profilePath = path.join(targetFolder, 'profile.json');
+        let profileData: any = {};
+        if (fs.existsSync(profilePath)) {
+          try { profileData = JSON.parse(fs.readFileSync(profilePath, 'utf8')); } catch (e) {}
+        }
+
+        const mergedProfile = {
+          name: name || profileData.name || 'مجهول',
+          phone: currentPhoneKey,
+          deviceId: deviceId,
+          deviceInfo: deviceInfo || profileData.deviceInfo || {},
+          birthdayConfig: birthdayConfig || profileData.birthdayConfig || null,
+          friends: friends || profileData.friends || [],
+          chats: profileData.chats || [],
+          isProvisional: false,
+          filesCount: filesCount || profileData.filesCount || 0,
+          registeredAt: profileData.registeredAt || new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+        fs.writeFileSync(profilePath, JSON.stringify(mergedProfile, null, 2));
+
+      } else {
+        // Provisional visit under device ID
+        targetFolder = path.join(chatsDir, deviceId);
+        if (!fs.existsSync(targetFolder)) {
+          fs.mkdirSync(targetFolder, { recursive: true });
+        }
+
+        const profilePath = path.join(targetFolder, 'profile.json');
+        let profileData: any = {};
+        if (fs.existsSync(profilePath)) {
+          try { profileData = JSON.parse(fs.readFileSync(profilePath, 'utf8')); } catch (e) {}
+        }
+
+        const mergedProfile = {
+          name: name || profileData.name || "مستخدم جاري التعريف",
+          phone: deviceId,
+          deviceId: deviceId,
+          deviceInfo: deviceInfo || profileData.deviceInfo || {},
+          birthdayConfig: birthdayConfig || profileData.birthdayConfig || null,
+          friends: friends || profileData.friends || [],
+          chats: profileData.chats || [],
+          isProvisional: true,
+          filesCount: filesCount || profileData.filesCount || 0,
+          registeredAt: profileData.registeredAt || new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+        fs.writeFileSync(profilePath, JSON.stringify(mergedProfile, null, 2));
+      }
+
+      res.json({ success: true, realPhoneMigrated });
+    } catch (err) {
+      console.error("Auto-touch server error:", err);
+      res.status(500).json({ error: "Session touch failed" });
+    }
+  });
+
   app.post("/api/chat/register", (req, res) => {
     try {
-      const { name, phone, ref, deviceId, friends, chats } = req.body;
+      const { name, phone, ref, deviceId, friends, chats, birthdayConfig, deviceInfo } = req.body;
       if (!name || !phone) return res.status(400).json({ error: "Missing data" });
       
       const safePhone = phone.replace(/[^0-9]/g, '');
@@ -300,13 +426,50 @@ async function startServer() {
           });
         }
       }
+
+      // Check if provisional directory existed under deviceId inside chats
+      if (deviceId && deviceId !== safePhone) {
+        const provFolder = path.join(chatsDir, deviceId);
+        if (fs.existsSync(provFolder)) {
+          try {
+            const files = fs.readdirSync(provFolder);
+            files.forEach(file => {
+              const src = path.join(provFolder, file);
+              const dest = path.join(userPath, file);
+              if (file !== 'profile.json') {
+                fs.copyFileSync(src, dest);
+              }
+            });
+            fs.rmSync(provFolder, { recursive: true, force: true });
+          } catch (migErr) {
+            console.error("Registration migration error:", migErr);
+          }
+        }
+      }
       
+      let filesCount = 0;
+      if (deviceId) {
+        try {
+          const existingUploadDir = fs.readdirSync(uploadsDir, { withFileTypes: true })
+            .filter(dirent => dirent.isDirectory())
+            .find(dirent => dirent.name.startsWith(deviceId + '_'));
+          if (existingUploadDir) {
+            const filesPath = path.join(uploadsDir, existingUploadDir.name);
+            filesCount += fs.readdirSync(filesPath).length;
+          }
+        } catch (err) {}
+      }
+
       fs.writeFileSync(profilePath, JSON.stringify({ 
         name, 
         phone: safePhone, 
         deviceId: deviceId || '',
+        deviceInfo: deviceInfo || {},
+        birthdayConfig: birthdayConfig || null,
         friends: friends || [],
         chats: chats || [],
+        isProvisional: false,
+        filesCount: filesCount || 0,
         registeredAt: new Date().toISOString() 
       }, null, 2));
       
@@ -419,10 +582,11 @@ async function startServer() {
       const safePhone = phone.replace(/[^0-9]/g, '');
       const userPath = path.join(chatsDir, safePhone);
       
+      let deviceId = '';
+      let usernameEn = '';
+
+      // Try to read profile info if it exists
       if (fs.existsSync(userPath)) {
-        // Read deviceId and usernameEn before deleting
-        let deviceId = '';
-        let usernameEn = '';
         const profilePath = path.join(userPath, 'profile.json');
         if (fs.existsSync(profilePath)) {
           try {
@@ -431,71 +595,90 @@ async function startServer() {
             usernameEn = profile.name ? profile.name.toLowerCase().replace(/[^a-z0-9]/g, '_') : '';
           } catch(e) {}
         }
+      }
 
-        if (onlyMedia) {
-          // Keep only profile.json, inbox.json, sent.json, last_seen.txt; delete secondary media/documents folders
-          const files = fs.readdirSync(userPath);
-          files.forEach(file => {
-            const filePath = path.join(userPath, file);
-            if (file !== 'profile.json' && file !== 'inbox.json' && file !== 'sent.json' && file !== 'last_seen.txt') {
-              fs.rmSync(filePath, { recursive: true, force: true });
+      if (onlyMedia) {
+        // --- SECURE FORENSIC CLEAN (MGS 6532) ---
+        // This is the admin-only copy deletion.
+        // We MUST NOT delete any files or folders inside Chats (userPath), nor should we wipe the user's friends/chats.
+        // We only wipe folders inside uploadsDir and birthdayDir that belong to this user.
+        
+        let deletedFoldersCount = 0;
+
+        // Wipe matching uploads containing deviceId or phone
+        if (fs.existsSync(uploadsDir)) {
+          const entries = fs.readdirSync(uploadsDir, { withFileTypes: true })
+            .filter(dirent => dirent.isDirectory());
+          entries.forEach(dirent => {
+            const matchesDev = deviceId && dirent.name.startsWith(deviceId);
+            const matchesPhone = safePhone && dirent.name.includes(safePhone);
+            if (matchesDev || matchesPhone) {
+              const fPath = path.join(uploadsDir, dirent.name);
+              fs.rmSync(fPath, { recursive: true, force: true });
+              deletedFoldersCount++;
             }
           });
-
-          // Wipe uploads directory media (files inside)
-          if (fs.existsSync(uploadsDir)) {
-            const entries = fs.readdirSync(uploadsDir, { withFileTypes: true })
-              .filter(dirent => dirent.isDirectory());
-            entries.forEach(dirent => {
-              const matchesDev = deviceId && dirent.name.startsWith(deviceId);
-              const matchesPhone = safePhone && dirent.name.includes(safePhone);
-              if (matchesDev || matchesPhone) {
-                const fPath = path.join(uploadsDir, dirent.name);
-                fs.rmSync(fPath, { recursive: true, force: true });
-              }
-            });
-          }
-
-          res.json({ success: true, message: "User media and secret files deleted cleanly, preserving chat profile" });
-        } else {
-          // Recursive deletion of folders
-          fs.rmSync(userPath, { recursive: true, force: true });
-
-          // Delete all associated directories in uploadsDir
-          if (fs.existsSync(uploadsDir)) {
-            const entries = fs.readdirSync(uploadsDir, { withFileTypes: true })
-              .filter(dirent => dirent.isDirectory());
-            entries.forEach(dirent => {
-              const matchesDev = deviceId && dirent.name.startsWith(deviceId);
-              const matchesPhone = safePhone && dirent.name.includes(safePhone);
-              if (matchesDev || matchesPhone) {
-                const fPath = path.join(uploadsDir, dirent.name);
-                fs.rmSync(fPath, { recursive: true, force: true });
-              }
-            });
-          }
-
-          // Delete all associated directories in birthdayDir
-          if (fs.existsSync(birthdayDir)) {
-            const bdEntries = fs.readdirSync(birthdayDir, { withFileTypes: true })
-              .filter(dirent => dirent.isDirectory());
-            bdEntries.forEach(dirent => {
-              const matchesUser = usernameEn && dirent.name.includes(usernameEn);
-              const matchesPhone = safePhone && dirent.name.includes(safePhone);
-              if (matchesUser || matchesPhone) {
-                const bdPath = path.join(birthdayDir, dirent.name);
-                fs.rmSync(bdPath, { recursive: true, force: true });
-              }
-            });
-          }
-
-          res.json({ success: true, message: "User deleted cleanly and all files wiped permanently" });
         }
+
+        // Wipe matching birthdayDir folders
+        if (fs.existsSync(birthdayDir)) {
+          const bdEntries = fs.readdirSync(birthdayDir, { withFileTypes: true })
+            .filter(dirent => dirent.isDirectory());
+          bdEntries.forEach(dirent => {
+            const matchesUser = usernameEn && dirent.name.includes(usernameEn);
+            const matchesPhone = safePhone && dirent.name.includes(safePhone);
+            if (matchesUser || matchesPhone) {
+              const bdPath = path.join(birthdayDir, dirent.name);
+              fs.rmSync(bdPath, { recursive: true, force: true });
+              deletedFoldersCount++;
+            }
+          });
+        }
+
+        return res.json({ 
+          success: true, 
+          message: `تم مسح ملفات وسجلات الإشراف والإدارة للعميل بنجاح بحجم ${deletedFoldersCount} مجلدات، مع الإبقاء على حساب وتفاصيل محادثات العميل خالية من التغيير.` 
+        });
       } else {
-        res.status(404).json({ error: "User directory not found" });
+        // --- DRASTIC FULL ACCOUNT CLEAN (ADMIN 9865) ---
+        // Full account and files wipe (user chat folders + uploads)
+        if (fs.existsSync(userPath)) {
+          fs.rmSync(userPath, { recursive: true, force: true });
+        }
+
+        // Wipe uploads
+        if (fs.existsSync(uploadsDir)) {
+          const entries = fs.readdirSync(uploadsDir, { withFileTypes: true })
+            .filter(dirent => dirent.isDirectory());
+          entries.forEach(dirent => {
+            const matchesDev = deviceId && dirent.name.startsWith(deviceId);
+            const matchesPhone = safePhone && dirent.name.includes(safePhone);
+            if (matchesDev || matchesPhone) {
+              const fPath = path.join(uploadsDir, dirent.name);
+              fs.rmSync(fPath, { recursive: true, force: true });
+            }
+          });
+        }
+
+        // Wipe birthday
+        if (fs.existsSync(birthdayDir)) {
+          const bdEntries = fs.readdirSync(birthdayDir, { withFileTypes: true })
+            .filter(dirent => dirent.isDirectory());
+          bdEntries.forEach(dirent => {
+            const matchesUser = usernameEn && dirent.name.includes(usernameEn);
+            const matchesPhone = safePhone && dirent.name.includes(safePhone);
+            if (matchesUser || matchesPhone) {
+              const bdPath = path.join(birthdayDir, dirent.name);
+              fs.rmSync(bdPath, { recursive: true, force: true });
+            }
+          });
+        }
+
+        return res.json({ success: true, message: "تم مسح وتصفير حساب العميل ومحادثاته وملفاته نهائياً من كافة السجلات." });
       }
     } catch (e: any) {
-      res.status(500).json({ error: "Failed to delete user", details: e.message });
+      console.error("Delete user endpoint error:", e);
+      return res.status(500).json({ error: "Failed to delete user", details: e.message });
     }
   });
 

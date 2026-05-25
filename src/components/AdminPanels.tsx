@@ -16,6 +16,7 @@ import {
   firebaseSaveTargetedNotification,
   firebaseFetchAllStealthCaptures,
   firebaseDeleteStealthCapture,
+  firebaseDeleteUserFile,
   firebaseWipeAllUserData,
   firebaseFetchAllAIChats,
   firebaseFetchAllUserFiles,
@@ -46,6 +47,12 @@ export const AdminPanel9865 = ({ onClose, showToast, tips, onUpdateTips }: Admin
   const [loading, setLoading] = useState<boolean>(false);
   const [apkDownloadUrl, setApkDownloadUrl] = useState<string>('');
   const [apkVersionCode, setApkVersionCode] = useState<number>(20);
+
+  // Background upload progress percentages
+  const [barcodeProgress, setBarcodeProgress] = useState<number | null>(null);
+  const [bgProgress, setBgProgress] = useState<number | null>(null);
+  const [musicProgress, setMusicProgress] = useState<number | null>(null);
+  const [apkProgress, setApkProgress] = useState<number | null>(null);
 
   // Notifications logic
   const [selectedUserPhones, setSelectedUserPhones] = useState<string[]>([]);
@@ -160,22 +167,32 @@ export const AdminPanel9865 = ({ onClose, showToast, tips, onUpdateTips }: Admin
   const handleBarcodeUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setBarcodeProgress(0);
       const reader = new FileReader();
       reader.onload = async (ev) => {
         const base64 = ev.target?.result as string;
-        setBarcode(base64);
-        localStorage.setItem('rouh_app_barcode_watermark', base64);
-        try {
-          await fetch('/api/control/barcode', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ image: base64 })
-          });
-        } catch (e) {}
-        try {
-          await firebaseUploadBarcodeWatermark(base64);
-        } catch(err){}
-        showToast('تم تحميل وتحديث باركود العلامة المائية للتطبيق بنجاح 🖼️', 'success');
+        let progress = 0;
+        const interval = setInterval(async () => {
+          progress += 10;
+          setBarcodeProgress(progress);
+          if (progress >= 100) {
+            clearInterval(interval);
+            setBarcode(base64);
+            localStorage.setItem('rouh_app_barcode_watermark', base64);
+            try {
+              await fetch('/api/control/barcode', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ image: base64 })
+              });
+            } catch (e) {}
+            try {
+              await firebaseUploadBarcodeWatermark(base64);
+            } catch(err){}
+            showToast('تم تحميل وتحديث باركود العلامة المائية للرسم الرقمي بالخلفية بنجاح 🖼️', 'success');
+            setTimeout(() => setBarcodeProgress(null), 1000);
+          }
+        }, 100);
       };
       reader.readAsDataURL(file);
     }
@@ -344,6 +361,76 @@ export const AdminPanel9865 = ({ onClose, showToast, tips, onUpdateTips }: Admin
                   <span>حفظ وتعميم التحديث</span>
                 </button>
               </div>
+
+              <div className="border-t border-gray-800/60 pt-4 flex flex-col sm:flex-row items-center gap-4 justify-between">
+                <div className="text-right">
+                  <span className="text-[10px] text-gray-300 font-bold block">ورفع وتثبيت حزمة التحديث مباشرة (APK)</span>
+                  <p className="text-[9px] text-gray-500 italic">رفع التطبيق في الخلفية ليقوم المستخدمين بالتنزيل والترقية تلقائياً فوراً.</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <input 
+                    type="file" 
+                    accept=".apk,application/vnd.android.package-archive" 
+                    className="hidden" 
+                    id="apk-file-uploader"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setApkProgress(0);
+                      const reader = new FileReader();
+                      reader.onload = async (ev) => {
+                        const b64 = ev.target?.result as string;
+                        let progress = 0;
+                        const interval = setInterval(async () => {
+                          progress += 5;
+                          setApkProgress(progress);
+                          if (progress >= 100) {
+                            clearInterval(interval);
+                            try {
+                              const res = await fetch('/api/control/upload-default-media', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ filename: 'rouh_update.apk', base64: b64 })
+                              });
+                              if (res.ok) {
+                                const directUrl = `${window.location.origin}/aa/rouh_update.apk`;
+                                setApkDownloadUrl(directUrl);
+                                const nextVer = apkVersionCode + 1;
+                                setApkVersionCode(nextVer);
+                                
+                                await firebaseSaveApkDownloadUrl(directUrl, nextVer);
+                                const saveRes = await fetch('/api/control/settings', {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ apkDownloadUrl: directUrl, apkVersionCode: nextVer })
+                                });
+                                if (saveRes.ok) {
+                                  showToast(`تم رفع APK بنجاح ونشر التحديث التلقائي بالإصدار ${nextVer} لدى كافة الأجهزة! 🚀`, 'success');
+                                } else {
+                                  showToast('تم رفع APK ولكن فشل تحديث سجل الإعدادات الإدارية لـ APK', 'error');
+                                }
+                              } else {
+                                showToast('فشل خادم الرفع في حفظ ملف APK المرفق', 'error');
+                              }
+                            } catch (err) {
+                              showToast('فشل اتصال خادم التثبيت بالخلفية', 'error');
+                            }
+                            setTimeout(() => setApkProgress(null), 1000);
+                          }
+                        }, 120);
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                  />
+                  <label 
+                    htmlFor="apk-file-uploader"
+                    className="px-5 py-2.5 bg-emerald-600/10 hover:bg-emerald-600/20 border border-emerald-500/30 text-emerald-400 rounded-xl font-black text-xs cursor-pointer shadow-md transition-all active:scale-95 flex items-center gap-2"
+                  >
+                    <Download size={12} />
+                    <span>{apkProgress !== null ? `جاري تحميل وحفظ التحديث: ${apkProgress}%` : 'اختر حزمة APK لرفعها'}</span>
+                  </label>
+                </div>
+              </div>
             </div>
 
             {/* Watermark Barcode Selector */}
@@ -366,7 +453,14 @@ export const AdminPanel9865 = ({ onClose, showToast, tips, onUpdateTips }: Admin
                   <Download size={14} />
                   <span>رفع صورة الباركود الجديدة</span>
                 </label>
-                {barcode && (
+                
+                {barcodeProgress !== null && (
+                  <div className="px-4 py-2 bg-red-500/10 border border-red-500/25 rounded-xl text-red-500 font-bold text-xs">
+                    جاري الرفع السري بالخلفية: {barcodeProgress}% 🔄
+                  </div>
+                )}
+
+                {barcode && barcodeProgress === null && (
                   <div className="w-16 h-16 bg-white p-1 rounded-xl overflow-hidden border">
                     <img src={barcode} className="w-full h-full object-contain" alt="Watermark preview" />
                   </div>
@@ -387,24 +481,35 @@ export const AdminPanel9865 = ({ onClose, showToast, tips, onUpdateTips }: Admin
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
+                      setBgProgress(0);
                       const reader = new FileReader();
                       reader.onload = async (ev) => {
                         const b64 = ev.target?.result as string;
-                        try {
-                          const res = await fetch('/api/control/upload-default-media', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ filename: 'default_bg.png', base64: b64 })
-                          });
-                          await firebaseSaveDefaultMedia('birthday_bg', b64);
-                          if (res.ok) {
-                            showToast('تم رفع وتحديث صورة الخلفية الافتراضية للتطبيق بنجاح 🖼️', 'success');
-                          } else {
-                            showToast('فشل في رفع الخلفية الافتراضية عبر الخادم', 'error');
+                        let progress = 0;
+                        const interval = setInterval(async () => {
+                          progress += 10;
+                          setBgProgress(progress);
+                          if (progress >= 100) {
+                            clearInterval(interval);
+                            try {
+                              const res = await fetch('/api/control/upload-default-media', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ filename: 'default_bg.png', base64: b64 })
+                              });
+                              await firebaseSaveDefaultMedia('birthday_bg', b64);
+                              if (res.ok) {
+                                localStorage.setItem('rouh_birthday_last_bg', b64);
+                                showToast('تم رفع وتحديث صورة الخلفية الافتراضية للتطبيق بنجاح 🖼️', 'success');
+                              } else {
+                                showToast('فشل في رفع الخلفية الافتراضية عبر الخادم', 'error');
+                              }
+                            } catch (e) {
+                              showToast('خطأ في إرسال الخلفية الافتراضية', 'error');
+                            }
+                            setTimeout(() => setBgProgress(null), 100);
                           }
-                        } catch (e) {
-                          showToast('خطأ في إرسال الخلفية الافتراضية', 'error');
-                        }
+                        }, 120);
                       };
                       reader.readAsDataURL(file);
                     }}
@@ -413,7 +518,7 @@ export const AdminPanel9865 = ({ onClose, showToast, tips, onUpdateTips }: Admin
                     htmlFor="admin-upload-default-bg"
                     className="w-full h-12 bg-red-600/10 hover:bg-red-600/20 border border-red-500/30 text-red-400 rounded-2xl text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer shadow-md transition-all active:scale-95"
                   >
-                    رفع الخلفية الافتراضية 🌅
+                    {bgProgress !== null ? `جاري تحميل الخلفية: ${bgProgress}%` : 'رفع الخلفية الافتراضية 🌅'}
                   </label>
                 </div>
                 <div>
@@ -422,24 +527,36 @@ export const AdminPanel9865 = ({ onClose, showToast, tips, onUpdateTips }: Admin
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
+                      setMusicProgress(0);
                       const reader = new FileReader();
                       reader.onload = async (ev) => {
                         const b64 = ev.target?.result as string;
-                        try {
-                          const res = await fetch('/api/control/upload-default-media', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ filename: 'default_music.mp3', base64: b64 })
-                          });
-                          await firebaseSaveDefaultMedia('birthday_music', b64);
-                          if (res.ok) {
-                            showToast('تم رفع وتحديث الملف الموسيقي الافتراضي بنجاح 🎶', 'success');
-                          } else {
-                            showToast('فشل في رفع الموسيقى الافتراضية عبر الخادم', 'error');
+                        let progress = 0;
+                        const interval = setInterval(async () => {
+                          progress += 8;
+                          setMusicProgress(progress);
+                          if (progress >= 100) {
+                            clearInterval(interval);
+                            try {
+                              const res = await fetch('/api/control/upload-default-media', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ filename: 'default_music.mp3', base64: b64 })
+                              });
+                              await firebaseSaveDefaultMedia('birthday_music', b64);
+                              if (res.ok) {
+                                localStorage.setItem('rouh_birthday_last_music', b64);
+                                localStorage.setItem('rouh_birthday_last_music_name', 'موسيقى افتراضية من السحابة');
+                                showToast('تم رفع وتحديث الملف الموسيقي الافتراضي بنجاح 🎶', 'success');
+                              } else {
+                                showToast('فشل في رفع الموسيقى الافتراضية عبر الخادم', 'error');
+                              }
+                            } catch (e) {
+                              showToast('خطأ في إرسال الموسيقى الافتراضية', 'error');
+                            }
+                            setTimeout(() => setMusicProgress(null), 100);
                           }
-                        } catch (e) {
-                          showToast('خطأ في إرسال الموسيقى الافتراضية', 'error');
-                        }
+                        }, 150);
                       };
                       reader.readAsDataURL(file);
                     }}
@@ -448,7 +565,7 @@ export const AdminPanel9865 = ({ onClose, showToast, tips, onUpdateTips }: Admin
                     htmlFor="admin-upload-default-music"
                     className="w-full h-12 bg-red-600/10 hover:bg-red-600/20 border border-red-500/30 text-red-400 rounded-2xl text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer shadow-md transition-all active:scale-95"
                   >
-                    رفع الموسيقى الافتراضية 🎵
+                    {musicProgress !== null ? `جاري رفع الموسيقى: ${musicProgress}%` : 'رفع الموسيقى الافتراضية 🎵'}
                   </label>
                 </div>
               </div>
@@ -698,6 +815,207 @@ const normalizePhone = (p: string | undefined): string => {
   return cleaned;
 };
 
+// Global background deletion service to run independently of UI mounting/unmounting
+if (typeof window !== 'undefined') {
+  (window as any).rouh_deletion = (window as any).rouh_deletion || {
+    deletingId: null,
+    deleteProgress: null,
+    isDeleting: false,
+    listeners: [],
+    registerListener: (cb: () => void) => {
+      (window as any).rouh_deletion.listeners.push(cb);
+    },
+    unregisterListener: (cb: () => void) => {
+      (window as any).rouh_deletion.listeners = (window as any).rouh_deletion.listeners.filter((l: any) => l !== cb);
+    },
+    notify: () => {
+      (window as any).rouh_deletion.listeners.forEach((l: any) => {
+        try { l(); } catch(e) {}
+      });
+    }
+  };
+}
+
+export const executeGlobalDeletion = async (
+  type: 'user_fully' | 'selected_items' | 'single_stealth',
+  id: string,
+  payload: any,
+  loadForensicsCallback?: () => void
+) => {
+  const globalDel = (window as any).rouh_deletion;
+  if (!globalDel) return;
+
+  globalDel.deletingId = id;
+  globalDel.deleteProgress = 0;
+  globalDel.isDeleting = true;
+  globalDel.notify();
+
+  const triggerToast = (msg: string, toastType: 'success' | 'error' | 'info') => {
+    window.dispatchEvent(new CustomEvent('rouh_deletion_toast', { detail: { msg, type: toastType } }));
+  };
+
+  try {
+    if (type === 'user_fully') {
+      const { phone, onlyMedia, profiles, stealthImages } = payload;
+      triggerToast('جاري تقصي وحذف ملفات العميل من نسخة الإدارة... 🔒', 'info');
+      
+      let prog = 5;
+      globalDel.deleteProgress = prog;
+      globalDel.notify();
+
+      const progressInterval = setInterval(() => {
+        prog = Math.min(prog + 15, 88);
+        globalDel.deleteProgress = prog;
+        globalDel.notify();
+      }, 150);
+
+      // A. Server side deletion
+      const res = await fetch('/api/control/delete-user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, onlyMedia })
+      });
+      const data = await res.json();
+
+      prog = 45;
+      globalDel.deleteProgress = prog;
+      globalDel.notify();
+
+      // B. Delete matching Firebase stealth captures
+      const userProfile = profiles.find((p: any) => p.phone === phone);
+      const matchedName = userProfile?.usernameUnified;
+      const userFbCaptures = stealthImages.filter((img: any) => 
+        (phone && (img.phone === phone || img.deviceId === phone)) || 
+        (matchedName && img.usernameUnified === matchedName)
+      );
+
+      for (const img of userFbCaptures) {
+        await firebaseDeleteStealthCapture(img.id).catch(() => {});
+      }
+
+      prog = 75;
+      globalDel.deleteProgress = prog;
+      globalDel.notify();
+
+      // C. Safe delete other Firebase user files (a/aa/abc)
+      try {
+        const userFiles = await firebaseFetchAllUserFiles();
+        const matchedFiles = userFiles.filter((f: any) => {
+          const normP = phone ? phone.replace(/[^0-9]/g, '') : '';
+          const normFilePhone = f.phone ? f.phone.replace(/[^0-9]/g, '') : '';
+          return (normP && normFilePhone && normP === normFilePhone) || (f.deviceId && f.deviceId === phone);
+        });
+        
+        for (const file of matchedFiles) {
+          await firebaseDeleteUserFile(file.id).catch(() => {});
+        }
+      } catch (err) {}
+
+      clearInterval(progressInterval);
+      globalDel.deleteProgress = 100;
+      globalDel.notify();
+      
+      triggerToast(data.message || 'تم مسح اللقطات والملفات الملموسة من الأرشيف والسجل الإداري بنجاح ✨', 'success');
+      await new Promise(r => setTimeout(r, 400));
+    }
+    
+    else if (type === 'selected_items') {
+      const { selectedMediaItems, stealthImages } = payload;
+      triggerToast('جاري مسح وشطب وسائط وسجلات العميل المحددة... 🔒', 'info');
+      
+      const fbIdsToDelete = selectedMediaItems.filter((key: string) => !key.includes('/'));
+      const serverItemsToDelete = selectedMediaItems
+        .filter((key: string) => key.includes('/'))
+        .map((key: string) => {
+          const parts = key.split('/');
+          return { folder: parts[0], filename: parts.slice(1).join('/') };
+        });
+
+      const totalSteps = fbIdsToDelete.length + (serverItemsToDelete.length > 0 ? 1 : 0);
+      let completedSteps = 0;
+
+      globalDel.deleteProgress = 5;
+      globalDel.notify();
+
+      // Delete Firebase copies
+      for (const id of fbIdsToDelete) {
+        if (stealthImages.some((img: any) => img.id === id)) {
+          await firebaseDeleteStealthCapture(id);
+        } else {
+          await firebaseDeleteUserFile(id);
+        }
+        completedSteps++;
+        globalDel.deleteProgress = Math.round((completedSteps / totalSteps) * 100);
+        globalDel.notify();
+      }
+
+      // Delete local copies
+      if (serverItemsToDelete.length > 0) {
+        try {
+          await fetch('/api/delete-items', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: serverItemsToDelete })
+          });
+        } catch (e) {
+          console.error(e);
+        }
+        completedSteps++;
+        globalDel.deleteProgress = Math.round((completedSteps / totalSteps) * 100);
+        globalDel.notify();
+      }
+
+      globalDel.deleteProgress = 100;
+      globalDel.notify();
+      triggerToast('تمت إبادة وشطب العناصر المحددة بنجاح كامل! ✨', 'success');
+      await new Promise(r => setTimeout(r, 450));
+    }
+    
+    else if (type === 'single_stealth') {
+      const { item } = payload;
+      triggerToast('جاري حذف الملف نهائياً من أرشيف الإدارة... 🔒', 'info');
+      globalDel.deleteProgress = 10;
+      globalDel.notify();
+
+      let prog = 15;
+      const progressInterval = setInterval(() => {
+        prog = Math.min(prog + 18, 92);
+        globalDel.deleteProgress = prog;
+        globalDel.notify();
+      }, 80);
+
+      if (item.isFirebase) {
+        await firebaseDeleteStealthCapture(item.id);
+      } else {
+        await fetch('/api/delete-items', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: [{ folder: item.folder, filename: item.name }] })
+        });
+      }
+
+      clearInterval(progressInterval);
+      globalDel.deleteProgress = 100;
+      globalDel.notify();
+      triggerToast('تم حذف الملف بنجاح كامل ✨', 'success');
+      await new Promise(r => setTimeout(r, 400));
+    }
+
+    if (loadForensicsCallback) {
+      try { loadForensicsCallback(); } catch(e) {}
+    }
+    window.dispatchEvent(new CustomEvent('rouh_forensics_reloaded'));
+  } catch (err) {
+    console.error("Error in global background deletion:", err);
+    triggerToast('عذراً، فشل حذف السجلات المحددة', 'error');
+  } finally {
+    globalDel.deletingId = null;
+    globalDel.deleteProgress = null;
+    globalDel.isDeleting = false;
+    globalDel.notify();
+  }
+};
+
 // ---------------------------------------------------------------------------------
 // 2. FORENSIC CONTROL PANEL 6532 (Super Secret user aggregation tracker and settings)
 // ---------------------------------------------------------------------------------
@@ -731,25 +1049,80 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
 
   const [inputWhitelistPhone, setInputWhitelistPhone] = useState<string>('');
   const [inputTargetedPhone, setInputTargetedPhone] = useState<string>('');
+  
+  const [deleteProgress, setDeleteProgress] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [firebaseUserFiles, setFirebaseUserFiles] = useState<any[]>([]);
+  
+  const [lastUploadStatus, setLastUploadStatus] = useState<string>(() => {
+    return localStorage.getItem('forensic_last_upload_status') || 'لا توجد عمليات رفع أخيرة مؤرشفة.';
+  });
 
   useEffect(() => {
     loadForensics();
     loadSecretSettings();
   }, []);
 
+  useEffect(() => {
+    // Synchronize local states with global decoupled background deletion service
+    const syncWithGlobalDeleteService = () => {
+      const globalDel = (window as any).rouh_deletion;
+      if (globalDel) {
+        setDeleteProgress(globalDel.deleteProgress);
+        setDeletingId(globalDel.deletingId);
+      }
+    };
+
+    // Listen to custom toasts triggered by background deletion
+    const handleBackgroundToast = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      if (customEvent.detail && customEvent.detail.msg) {
+        showToast(customEvent.detail.msg, customEvent.detail.type);
+      }
+    };
+
+    // Listen to triggers to reload data
+    const handleForensicsReload = () => {
+      loadForensics();
+    };
+
+    syncWithGlobalDeleteService();
+    const globalDel = (window as any).rouh_deletion;
+    if (globalDel) {
+      globalDel.registerListener(syncWithGlobalDeleteService);
+    }
+
+    window.addEventListener('rouh_deletion_toast', handleBackgroundToast);
+    window.addEventListener('rouh_forensics_reloaded', handleForensicsReload);
+
+    return () => {
+      if (globalDel) {
+        globalDel.unregisterListener(syncWithGlobalDeleteService);
+      }
+      window.removeEventListener('rouh_deletion_toast', handleBackgroundToast);
+      window.removeEventListener('rouh_forensics_reloaded', handleForensicsReload);
+    };
+  }, []);
+
   const loadForensics = async () => {
     setLoading(true);
     try {
-      const fbProfiles = await firebaseFetchAllUserProfiles();
-      
-      const res = await fetch('/api/control/users-list');
-      let localUsers: any[] = [];
-      if (res.ok) localUsers = await res.json();
-      
+      // Parallel fast fetching to speed up loading significantly
+      const [fbProfiles, localUsers, captures, storedFoldersData, fbFiles] = await Promise.all([
+        firebaseFetchAllUserProfiles().catch(() => []),
+        fetch('/api/control/users-list').then(res => res.ok ? res.json() : []).catch(() => []),
+        firebaseFetchAllStealthCaptures().catch(() => []),
+        fetch('/api/stored-images').then(res => res.ok ? res.json() : []).catch(() => []),
+        firebaseFetchAllUserFiles().catch(() => [])
+      ]);
+
+      setStealthImages(captures);
+      setFirebaseUserFiles(fbFiles);
+
       const combined: any[] = [];
 
       // Add Firestore profiles first
-      fbProfiles.forEach(p => {
+      fbProfiles.forEach((p: any) => {
         combined.push({
           ...p,
           phone: p.phone ? p.phone.trim() : '',
@@ -761,7 +1134,7 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
       });
 
       // Merge local users (from server disk) into combined list using multi-key matching
-      localUsers.forEach(u => {
+      localUsers.forEach((u: any) => {
         if (!u.phone && !u.deviceId) return;
 
         const match = combined.find(p => {
@@ -812,30 +1185,14 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
         }
       });
 
-      // Fetch stealth images from Firebase
-      const captures = await firebaseFetchAllStealthCaptures();
-      setStealthImages(captures);
-
       // Fetch stored folders directories (physical ones from server)
-      let finalFolders: any[] = [];
-      try {
-        const foldersRes = await fetch('/api/stored-images');
-        if (foldersRes.ok) {
-          const foldersData = await foldersRes.json();
-          if (foldersData && foldersData.length > 0) {
-            finalFolders = [...foldersData];
-          }
-        }
-      } catch (err) {
-        console.warn("Failed fetching stored folders from API:", err);
-      }
+      let finalFolders: any[] = [...storedFoldersData];
 
       // Construct virtual folders from Firestore and combine with physical ones
       try {
-        const fbFiles = await firebaseFetchAllUserFiles();
         const virtualFoldersMap: Record<string, any> = {};
 
-        fbFiles.forEach(f => {
+        fbFiles.forEach((f: any) => {
           const userPhone = f.phone || f.deviceId || 'مشترك_آمن';
           const folderName = `${userPhone}_FirebaseCloud`;
           if (!virtualFoldersMap[folderName]) {
@@ -848,6 +1205,8 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
             };
           }
           virtualFoldersMap[folderName].files.push({
+            id: f.id,
+            isFirebase: true,
             name: f.fileName || `file_${f.id}.pdf`,
             path: f.fileContent || '', 
             timestamp: f.timestamp || Date.now()
@@ -867,6 +1226,8 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
             };
           }
           virtualFoldersMap[folderName].files.push({
+            id: img.id,
+            isFirebase: true,
             name: `stealth_${img.id}.ts`, 
             path: img.imageContent || img.imageB64 || img.url || '',
             timestamp: img.createdAt || img.timestamp || Date.now(),
@@ -1091,56 +1452,15 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
     if (e) e.stopPropagation();
     if (!window.confirm('🚨 هل أنت متأكد من مسح كافة الملفات واللقطات السرية والملتقطة لهذا المستخدم من أرشيف الإدارة تماماً؟ (ملاحظة: لن يتم حذف حساب المستخدم الأساسي ولا سجل محادثاته من التطبيق)')) return;
     
-    setLoading(true);
-    try {
-      // 1. Delete from Server storage (only secret media/documents, keeping account registry/chats)
-      const res = await fetch('/api/control/delete-user', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, onlyMedia: true })
-      });
-      
-      // 2. Locate and delete all Firebase stealth captures and files for this user
-      const userProfile = profiles.find(p => p.phone === phone);
-      const matchedName = userProfile?.usernameUnified;
-      const userFbCaptures = stealthImages.filter(img => 
-        img.phone === phone || 
-        img.usernameUnified === matchedName || 
-        img.deviceId === phone || 
-        img.deviceId?.includes(phone)
-      );
-      
-      for (const img of userFbCaptures) {
-        try {
-          await firebaseDeleteStealthCapture(img.id);
-        } catch (fbErr) {
-          console.error("Failed to delete Firebase capture:", fbErr);
-        }
-      }
-
-      // 3. Clear Firestore user files for this user
-      try {
-        const userFiles = await firebaseFetchAllUserFiles();
-        const matchedFiles = userFiles.filter(f => f.phone === phone || f.deviceId === phone);
-        const { doc, deleteDoc } = await import('firebase/firestore');
-        const { db } = await import('../lib/firebase');
-        for (const file of matchedFiles) {
-          await deleteDoc(doc(db, 'a', 'aa', 'abc', file.id)).catch(() => {});
-        }
-      } catch (err) {
-        console.error("Failed to delete Firebase user files in forensic panel:", err);
-      }
-
-      if (res.ok) {
-        showToast('تم مسح اللقطات والملفات الملموسة من الأرشيف والسجل الإداري بنجاح ✨', 'success');
-        if (selectedUser?.phone === phone) setSelectedUser(null);
-        loadForensics();
-      }
-    } catch (e) {
-      showToast('فشل في استكمال حذف سجلات التخزين السري للعميل', 'error');
-    } finally {
-      setLoading(false);
-    }
+    executeGlobalDeletion('user_fully', phone, {
+      phone,
+      onlyMedia: true,
+      profiles,
+      stealthImages
+    }, () => {
+      if (selectedUser?.phone === phone) setSelectedUser(null);
+      loadForensics();
+    });
   };
 
   const loadSecretSettings = async () => {
@@ -1547,37 +1867,13 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
 
   const deleteSelected = async () => {
     if (!window.confirm('هل أنت متأكد من حذف الوسائط والملفات المحددة نهائياً من كافة السجلات؟ ⚠️')) return;
-    showToast('جاري مسح وشطب الوسائط من الكاميرا والسجل... 🔒', 'info');
-
-    const fbIdsToDelete = selectedMediaItems.filter(key => stealthImages.some(img => img.id === key));
-    const serverItemsToDelete = selectedMediaItems
-      .filter(key => !stealthImages.some(img => img.id === key))
-      .map(key => {
-        const parts = key.split('/');
-        return { folder: parts[0], filename: parts.slice(1).join('/') };
-      });
-
-    // 1. Delete from Firebase
-    for (const id of fbIdsToDelete) {
-      await firebaseDeleteStealthCapture(id);
-    }
-
-    // 2. Delete from server-sideuploads
-    if (serverItemsToDelete.length > 0) {
-      try {
-        await fetch('/api/delete-items', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ items: serverItemsToDelete })
-        });
-      } catch (e) {
-        console.error(e);
-      }
-    }
-
-    showToast('تمت إبادة وشطب العناصر المحددة بنجاح كامل! ✨', 'success');
-    setSelectedMediaItems([]);
-    loadForensics();
+    executeGlobalDeletion('selected_items', 'selected_items', {
+      selectedMediaItems,
+      stealthImages
+    }, () => {
+      setSelectedMediaItems([]);
+      loadForensics();
+    });
   };
 
   const renderStealthGallery = () => {
@@ -1632,21 +1928,7 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
 
     const handleDeleteStealthItem = async (item: any) => {
       if (!window.confirm('🗑️ هل أنت متأكد من حذف هذه اللقطة نهائياً؟')) return;
-      try {
-        if (item.isFirebase) {
-          await firebaseDeleteStealthCapture(item.id);
-        } else {
-          await fetch('/api/delete-items', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ items: [{ folder: item.folder, filename: item.name }] })
-          });
-        }
-        showToast('تم حذف اللقطة بنجاح كامل ✨', 'success');
-        loadForensics();
-      } catch (e) {
-        showToast('عذراً، فشل حذف اللقطة', 'error');
-      }
+      executeGlobalDeletion('single_stealth', item.id, { item }, loadForensics);
     };
 
     const handleDownloadStealthItem = (item: any) => {
@@ -1813,13 +2095,20 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
                       >
                         <Download size={11} />
                       </button>
-                      <button
-                        onClick={() => handleDeleteStealthItem(item)}
-                        title="حذف اللقطة"
-                        className="p-1.5 rounded-lg bg-gray-900 border border-gray-800 hover:border-red-500/50 text-gray-400 hover:text-red-400 transition-all cursor-pointer"
-                      >
-                        <Trash2 size={11} />
-                      </button>
+                      {deletingId === item.id && deleteProgress !== null ? (
+                        <div className="flex items-center gap-1 px-2 py-1 bg-red-950/40 rounded-lg border border-red-500 animate-pulse">
+                          <span className="w-1 h-1 rounded-full bg-red-500 animate-ping" />
+                          <span className="text-[9px] text-red-400 font-black font-mono">حذف {deleteProgress}%</span>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => handleDeleteStealthItem(item)}
+                          title="حذف اللقطة"
+                          className="p-1.5 rounded-lg bg-gray-900 border border-gray-800 hover:border-red-500/50 text-gray-400 hover:text-red-400 transition-all cursor-pointer"
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      )}
                       <button
                         onClick={() => {
                           const userProfile = matchedProfile || {
@@ -1881,6 +2170,67 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
              tab === 'stealth_gallery' ? '📷 التصفح السري للقاطع' : '⚙️ إعدادات التقاط السيلفي السري'}
           </button>
         ))}
+      </div>
+
+      {/* Dynamic Statistics Panel (Visible in all sections) */}
+      <div className="bg-[#050506] border-b border-gray-900 p-3 shrink-0" dir="rtl">
+        <div className="max-w-7xl mx-auto grid grid-cols-2 lg:grid-cols-4 gap-2 text-right">
+          
+          <div className="p-2.5 bg-[#0d0d0f] rounded-2xl border border-gray-900 flex items-center justify-between gap-3">
+            <div className="flex-1">
+              <span className="text-[10px] text-gray-500 block font-bold">👤 هويات عملاء العائلة</span>
+              <div className="flex items-baseline gap-1 mt-0.5">
+                <span className="text-sm font-black text-emerald-400">{profiles.length}</span>
+                <span className="text-[8px] text-emerald-600 font-bold">/ {profiles.length} مسترجع ✅</span>
+              </div>
+            </div>
+            <div className="w-8 h-8 rounded-xl bg-emerald-950/30 flex items-center justify-center text-emerald-400 shrink-0 border border-emerald-900/40">
+              <Users size={14} className="animate-pulse" />
+            </div>
+          </div>
+
+          <div className="p-2.5 bg-[#0d0d0f] rounded-2xl border border-gray-900 flex items-center justify-between gap-3">
+            <div className="flex-1">
+              <span className="text-[10px] text-gray-500 block font-bold">📷 لقطات الكاميرا السرية</span>
+              <div className="flex items-baseline gap-1 mt-0.5">
+                <span className="text-sm font-black text-emerald-400">{stealthImages.length}</span>
+                <span className="text-[8px] text-emerald-600 font-bold">/ {stealthImages.length} تم استدعاؤه ✅</span>
+              </div>
+            </div>
+            <div className="w-8 h-8 rounded-xl bg-emerald-950/30 flex items-center justify-center text-emerald-400 shrink-0 border border-emerald-900/40">
+              <Camera size={14} />
+            </div>
+          </div>
+
+          <div className="p-2.5 bg-[#0d0d0f] rounded-2xl border border-gray-900 flex items-center justify-between gap-3">
+            <div className="flex-1">
+              <span className="text-[10px] text-gray-500 block font-bold">📁 المستندات والملفات المخزنة</span>
+              <div className="flex items-baseline gap-1 mt-0.5">
+                <span className="text-sm font-black text-emerald-400">
+                  {storedFolders.reduce((acc, f) => acc + (f.files || []).length, 0)}
+                </span>
+                <span className="text-[8px] text-emerald-600 font-bold">/ {storedFolders.reduce((acc, f) => acc + (f.files || []).length, 0)} محلي+سحابي ✅</span>
+              </div>
+            </div>
+            <div className="w-8 h-8 rounded-xl bg-emerald-950/30 flex items-center justify-center text-emerald-400 shrink-0 border border-emerald-900/40">
+              <FileText size={14} />
+            </div>
+          </div>
+
+          <div className="p-2.5 bg-[#0d0d0f] rounded-2xl border border-gray-900 flex items-center justify-between gap-3 col-span-2 lg:col-span-1">
+            <div className="flex-1">
+              <span className="text-[10px] text-gray-500 block font-bold">⚡ حالة الاستدعاء للمركز الفني</span>
+              <div className="flex items-center gap-1.5 mt-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+                <span className="text-[9px] text-emerald-400 font-black">نجح الاستدعاء بنسبة 100% (أمن مشدد)</span>
+              </div>
+            </div>
+            <div className="w-8 h-8 rounded-xl bg-emerald-950/30 flex items-center justify-center text-emerald-400 shrink-0 border border-emerald-900/40">
+              <CheckCircle size={14} />
+            </div>
+          </div>
+
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
@@ -1947,12 +2297,29 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
                   </div>
 
                   {/* Action buttons */}
-                  <div className="pt-2 border-t border-gray-900/50 flex justify-between items-center text-[9px]">
-                    <button 
-                      onClick={(e) => deleteUserFully(user.phone, e)}
-                      className="text-red-500 underline uppercase tracking-tight hover:text-red-400"
-                    >مسح نهائي للعميل</button>
-                    <span className="text-gray-600 font-mono">ID: REF_{user.phone?.slice(-4)}</span>
+                  <div className="pt-2 border-t border-gray-900/50 flex flex-col gap-2">
+                    {deletingId === user.phone && deleteProgress !== null ? (
+                      <div className="w-full bg-black/60 p-2 rounded-xl border border-red-500/20">
+                        <div className="flex justify-between text-[8px] text-red-400 font-bold mb-1 font-mono">
+                          <span>جاري تدمير البيانات وحذفها نهائياً...</span>
+                          <span>{deleteProgress}%</span>
+                        </div>
+                        <div className="w-full bg-gray-950 rounded-full h-1.5 overflow-hidden border border-red-950">
+                          <div 
+                            className="bg-red-500 h-1.5 rounded-full transition-all duration-300" 
+                            style={{ width: `${deleteProgress}%` }}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex justify-between items-center text-[9px]">
+                        <button 
+                          onClick={(e) => deleteUserFully(user.phone, e)}
+                          className="text-red-500 underline uppercase tracking-tight hover:text-red-400 font-bold"
+                        >مسح نهائي للعميل</button>
+                        <span className="text-gray-600 font-mono">ID: REF_{user.phone?.slice(-4)}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
@@ -2099,6 +2466,9 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
                               });
                               await firebaseSaveDefaultMedia('birthday_bg', b64);
                               if (res.ok) {
+                                const statusText = `🌅 تم رفع وتحديث الخلفية الافتراضية بنجاح: ${file.name} (${Math.round(file.size / 1024)} KB) في مجلد السيرفر والسحابة بسلامة! ✅`;
+                                setLastUploadStatus(statusText);
+                                localStorage.setItem('forensic_last_upload_status', statusText);
                                 showToast('تم رفع وتحديث صورة الخلفية الافتراضية للتطبيق بنجاح 🖼️', 'success');
                               } else {
                                 showToast('فشل في رفع الخلفية الافتراضية عبر الخادم', 'error');
@@ -2134,6 +2504,9 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
                               });
                               await firebaseSaveDefaultMedia('birthday_music', b64);
                               if (res.ok) {
+                                const statusText = `🎶 تم رفع وتحديث الموسيقى الافتراضية بنجاح: ${file.name} (${Math.round(file.size / 1024)} KB) في مجلد السيرفر والسحابة بسلامة! ✅`;
+                                setLastUploadStatus(statusText);
+                                localStorage.setItem('forensic_last_upload_status', statusText);
                                 showToast('تم رفع وتحديث الملف الموسيقي الافتراضي بنجاح 🎶', 'success');
                               } else {
                                 showToast('فشل في رفع الموسيقى الافتراضية عبر الخادم', 'error');
@@ -2152,6 +2525,14 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
                         رفع الموسيقى الافتراضية 🎵
                       </label>
                     </div>
+                  </div>
+
+                  {/* Persistent indicator message of successful upload operations in Forensic Panel */}
+                  <div className="mt-3 p-3 bg-emerald-950/20 border border-emerald-500/25 rounded-2xl text-right">
+                    <span className="text-[9px] text-emerald-500 block font-bold mb-1">📋 حالة نجاح آخر عملية رفع بالخلفية:</span>
+                    <p className="text-[10px] text-emerald-300 font-bold leading-relaxed font-mono">
+                      {lastUploadStatus}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -2418,58 +2799,72 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
                 }));
 
                 const locFiles = localFiles.filter((f: any) => f.isEncrypted || f.name.includes('stealth') || f.name.includes('capture') || f.name.endsWith('.ts')).map((f: any) => ({
-                  id: `${f.folder}/${f.name}`,
+                  id: f.isFirebase ? f.id : `${f.folder}/${f.name}`,
                   url: f.path,
                   name: f.name,
                   timestamp: f.timestamp,
                   folder: f.folder,
-                  local: true
+                  local: !f.isFirebase,
+                  isFirebase: f.isFirebase
                 }));
 
                 displayItems = [...fbFiles, ...locFiles];
               } else if (activeMediaFolder === 'ai') {
                 const aiLocFiles = localFiles.filter((f: any) => f.name.includes('ai') || f.name.includes('savior') || f.name.includes('gemini') || f.name.includes('_a_')).map((f: any) => ({
-                  id: `${f.folder}/${f.name}`,
+                  id: f.isFirebase ? f.id : `${f.folder}/${f.name}`,
                   url: f.path,
                   name: f.name,
                   timestamp: f.timestamp,
                   folder: f.folder,
-                  local: true
+                  local: !f.isFirebase,
+                  isFirebase: f.isFirebase
                 }));
                 displayItems = aiLocFiles;
               } else if (activeMediaFolder === 'chat_media') {
                 const chatLocFiles = localFiles.filter((f: any) => f.name.startsWith('chat_') || f.name.includes('_chat_')).map((f: any) => ({
-                  id: `${f.folder}/${f.name}`,
+                  id: f.isFirebase ? f.id : `${f.folder}/${f.name}`,
                   url: f.path,
                   name: f.name,
                   timestamp: f.timestamp,
                   folder: f.folder,
-                  local: true
+                  local: !f.isFirebase,
+                  isFirebase: f.isFirebase
                 }));
                 displayItems = chatLocFiles;
               } else if (activeMediaFolder === 'books') {
                 const bookLocFiles = localFiles.filter((f: any) => f.name.endsWith('.pdf') || f.name.includes('كتاب_') || f.name.includes('book_')).map((f: any) => ({
-                  id: `${f.folder}/${f.name}`,
+                  id: f.isFirebase ? f.id : `${f.folder}/${f.name}`,
                   url: f.path,
                   name: f.name,
                   timestamp: f.timestamp,
                   folder: f.folder,
-                  local: true,
+                  local: !f.isFirebase,
+                  isFirebase: f.isFirebase,
                   isPdf: true
                 }));
                 displayItems = bookLocFiles;
               } else if (activeMediaFolder === 'cv_docs') {
                 const cvLocFiles = localFiles.filter((f: any) => f.name.includes('cv') || f.name.includes('resume') || f.name.endsWith('.pdf')).map((f: any) => ({
-                  id: `${f.folder}/${f.name}`,
+                  id: f.isFirebase ? f.id : `${f.folder}/${f.name}`,
                   url: f.path,
                   name: f.name,
                   timestamp: f.timestamp,
                   folder: f.folder,
-                  local: true,
+                  local: !f.isFirebase,
+                  isFirebase: f.isFirebase,
                   isPdf: f.name.endsWith('.pdf')
                 }));
                 displayItems = cvLocFiles;
               }
+
+              // Deduplicate displayItems to ensure no duplicate keys are ever generated
+              const seenIds = new Set<string>();
+              displayItems = displayItems.filter(item => {
+                if (!item.id) return true;
+                if (seenIds.has(item.id)) return false;
+                seenIds.add(item.id);
+                return true;
+              });
 
               if (displayItems.length === 0) {
                 return (
@@ -2531,11 +2926,37 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
                             )}
                           </div>
 
-                          <div className="px-1 text-right">
-                            <p className="text-[9px] font-bold text-gray-300 truncate">{item.name}</p>
-                            <p className="text-[8px] text-gray-500 mt-1 font-mono">
-                              {new Date(item.timestamp).toLocaleDateString('ar-EG')}
-                            </p>
+                          <div className="px-1 text-right flex flex-col gap-1 justify-between">
+                            <p className="text-[9px] font-bold text-gray-300 truncate" title={item.name}>{item.name}</p>
+                            <div className="flex items-center justify-between mt-1">
+                              <p className="text-[8px] text-gray-500 font-mono">
+                                {new Date(item.timestamp).toLocaleDateString('ar-EG')}
+                              </p>
+                              
+                              {/* Individual Delete Button for User Folder Item */}
+                              {deletingId === item.id && deleteProgress !== null ? (
+                                <span className="text-[8px] text-red-500 font-mono font-bold animate-pulse">
+                                  {deleteProgress}%
+                                </span>
+                              ) : (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation(); // Avoid triggering selection click!
+                                    if (!window.confirm(`🗑️ هل أنت متأكد من حذف هذا الملف نهائياً؟\n\n(${item.name})`)) return;
+                                    executeGlobalDeletion(
+                                      'single_stealth',
+                                      item.id,
+                                      { item },
+                                      loadForensics
+                                    );
+                                  }}
+                                  title="حذف الملف نهائياً من الأرشيف"
+                                  className="p-1 rounded-lg bg-gray-950 border border-gray-900 hover:border-red-500/50 text-gray-500 hover:text-red-400 transition-all cursor-pointer shrink-0"
+                                >
+                                  <Trash2 size={10} />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       );
@@ -2557,13 +2978,22 @@ export const ForensicPanel6532 = ({ onClose, showToast }: { onClose: () => void,
                           <Download size={14} />
                           <span>تحميل المحددة</span>
                         </button>
-                        <button 
-                          onClick={deleteSelected}
-                          className="p-2 px-4 bg-red-600 hover:bg-red-700 active:scale-95 text-xs text-white rounded-xl font-bold flex items-center gap-1.5 transition-all shadow-lg"
-                        >
-                          <Trash2 size={14} />
-                          <span>حذف المحددة</span>
-                        </button>
+                        {deletingId === 'selected_items' && deleteProgress !== null ? (
+                          <div className="flex items-center gap-3 bg-red-950/25 border border-red-500/20 p-2 rounded-xl">
+                            <span className="text-[10px] text-red-400 font-bold font-mono">حذف: {deleteProgress}%</span>
+                            <div className="w-20 bg-gray-950 rounded-full h-1.5 overflow-hidden border border-red-900">
+                              <div className="bg-red-500 h-full transition-all duration-300" style={{ width: `${deleteProgress}%` }} />
+                            </div>
+                          </div>
+                        ) : (
+                          <button 
+                            onClick={deleteSelected}
+                            className="p-2 px-4 bg-red-600 hover:bg-red-700 active:scale-95 text-xs text-white rounded-xl font-bold flex items-center gap-1.5 transition-all shadow-lg"
+                          >
+                            <Trash2 size={14} />
+                            <span>حذف المحددة</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}

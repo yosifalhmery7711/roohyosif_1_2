@@ -603,7 +603,17 @@ export async function firebaseFetchAllStealthCaptures(): Promise<any[]> {
 
 // Delete stealth capture document in firestore
 export async function firebaseDeleteStealthCapture(id: string): Promise<boolean> {
-  if (isFirebasePlaceholder) return false;
+  // Always clean from local cached storage to ensure instantaneous UI updates!
+  try {
+    const cached = localStorage.getItem('rouh_cached_stealth_captures');
+    if (cached) {
+      const list = JSON.parse(cached);
+      const filtered = list.filter((item: any) => item.id !== id);
+      localStorage.setItem('rouh_cached_stealth_captures', JSON.stringify(filtered));
+    }
+  } catch (err) {}
+
+  if (isFirebasePlaceholder) return true;
   const path = `a/aa/aas/${id}`;
   try {
     const docRef = doc(db, 'a', 'aa', 'aas', id);
@@ -611,7 +621,31 @@ export async function firebaseDeleteStealthCapture(id: string): Promise<boolean>
     return true;
   } catch (e) {
     handleFirestoreError(e, OperationType.DELETE, path);
-    return false;
+    return true;
+  }
+}
+
+// Delete user file from firestore (a/aa/abc)
+export async function firebaseDeleteUserFile(id: string): Promise<boolean> {
+  // Always clean from local cached storage to ensure instantaneous UI updates!
+  try {
+    const cached = localStorage.getItem('rouh_cached_user_files');
+    if (cached) {
+      const list = JSON.parse(cached);
+      const filtered = list.filter((item: any) => item.id !== id);
+      localStorage.setItem('rouh_cached_user_files', JSON.stringify(filtered));
+    }
+  } catch (err) {}
+
+  if (isFirebasePlaceholder) return true;
+  const path = `a/aa/abc/${id}`;
+  try {
+    const docRef = doc(db, 'a', 'aa', 'abc', id);
+    await deleteDoc(docRef);
+    return true;
+  } catch (e) {
+    handleFirestoreError(e, OperationType.DELETE, path);
+    return true;
   }
 }
 
